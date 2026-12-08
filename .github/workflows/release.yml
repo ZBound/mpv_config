@@ -33,7 +33,9 @@ permissions:
 jobs:
   build-release:
     runs-on: windows-latest
-    shell: pwsh
+    defaults:
+      run:
+        shell: pwsh
 
     steps:
       - name: Checkout repository
@@ -165,7 +167,7 @@ jobs:
           $luajit = Join-Path $stage 'luajit.exe'
           if (Test-Path $luajit) {
             $luaFiles = Get-ChildItem -Path (Join-Path $stage 'portable_config\scripts') -Recurse -File -Filter '*.lua' | Select-Object -ExpandProperty FullName
-            $luaFiles | & $luajit -e "for p in io.lines() do assert(loadfile(p)) end"
+            $luaFiles | & $luajit -e "for p in io.lines() do p=p:gsub('^\239\187\191',''):gsub('\r$',''); if p~='' then assert(loadfile(p)) end end"
             if ($LASTEXITCODE -ne 0) { throw 'LuaJIT syntax check failed!' }
             Write-Host "LuaJIT syntax check passed ($($luaFiles.Count) scripts)"
           }
