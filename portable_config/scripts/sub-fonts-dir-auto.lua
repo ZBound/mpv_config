@@ -103,6 +103,10 @@ end
 -- "on_load" hook callback for when a file is about to be loaded.
 local function on_load()
     local path = mp.get_property("path")
+    if not path or path:find("^%a[%w.+-]-://") then
+        msg.debug("Skipping network/protocol path")
+        return
+    end
     if isdir(path) then
         msg.debug("Playing 'file' is actually a directory -- skipping")
         return

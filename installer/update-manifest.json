@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "mpv": {
+    "repo": "dyphire/mpv-winbuild",
+    "alternateRepos": [
+      "shinchiro/mpv-winbuild-cmake"
+    ],
+    "arch": "x86_64-v3",
+    "assetRegex": "^mpv-{arch}-[0-9]{8}-git-[a-z0-9]+\\.7z$",
+    "extractFiles": [
+      "mpv.exe",
+      "mpv.com",
+      "luajit.exe",
+      "lua51.dll",
+      "vulkan-1.dll",
+      "mpv/fonts.conf"
+    ],
+    "requiredFiles": [
+      "mpv.exe",
+      "mpv.com"
+    ]
+  },
+  "ytDlp": {
+    "repo": "yt-dlp/yt-dlp",
+    "asset": "yt-dlp.exe",
+    "checksumAsset": "SHA2-256SUMS",
+    "targetPath": "yt-dlp.exe"
+  },
+  "packages": [
+    {
+      "id": "uosc_bin",
+      "name": "uosc 核心组件 (ziggy 与图标字体)",
+      "kind": "release-zip",
+      "repo": "tomasklaen/uosc",
+      "asset": "uosc.zip",
+      "cleanTargetDirs": [],
+      "mappings": [
+        {
+          "from": "scripts/uosc/bin/ziggy-windows.exe",
+          "to": "portable_config/scripts/uosc/bin/ziggy-windows.exe"
+        },
+        {
+          "from": "fonts/uosc_icons.otf",
+          "to": "portable_config/fonts/uosc_icons.otf"
+        },
+        {
+          "from": "fonts/uosc_textures.ttf",
+          "to": "portable_config/fonts/uosc_textures.ttf"
+        }
+      ]
+    },
+    {
+      "id": "uosc_lua",
+      "name": "uosc 脚本主分支 (main)",
+      "kind": "branch-zip",
+      "repo": "tomasklaen/uosc",
+      "branch": "main",
+      "cleanTargetDirs": [],
+      "mappings": [
+        {
+          "from": "src/uosc",
+          "to": "portable_config/scripts/uosc",
+          "excludePatterns": [
+            "^bin/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "uosc_danmaku",
+      "name": "uosc_danmaku 弹幕插件",
+      "kind": "branch-zip",
+      "repo": "Tony15246/uosc_danmaku",
+      "branch": "main",
+      "cleanTargetDirs": [
+        "portable_config/scripts/uosc_danmaku"
+      ],
+      "mappings": [
+        {
+          "from": "main.lua",
+          "to": "portable_config/scripts/uosc_danmaku/main.lua"
+        },
+        {
+          "from": "apis",
+          "to": "portable_config/scripts/uosc_danmaku/apis"
+        },
+        {
+          "from": "dicts",
+          "to": "portable_config/scripts/uosc_danmaku/dicts"
+        },
+        {
+          "from": "modules",
+          "to": "portable_config/scripts/uosc_danmaku/modules"
+        },
+        {
+          "from": "sites",
+          "to": "portable_config/scripts/uosc_danmaku/sites"
+        }
+      ]
+    },
+    {
+      "id": "mpv_stream_cache",
+      "name": "mpv-stream-cache 缓存代理程序",
+      "kind": "release-zip",
+      "repo": "PiliPili-Squad/mpv-stream-cache",
+      "asset": "mpv-stream-cache-windows-x86_64.zip",
+      "cleanTargetDirs": [],
+      "mappings": [
+        {
+          "from": "bin/mpv-stream-cache.exe",
+          "to": "portable_config/bin/mpv-stream-cache.exe"
+        }
+      ]
+    },
+    {
+      "id": "display_info",
+      "name": "display-info.dll 显示器 HDR 检测插件",
+      "kind": "release-zip",
+      "repo": "dyphire/mpv-display-plugin",
+      "asset": "display.zip",
+      "cleanTargetDirs": [],
+      "mappings": [
+        {
+          "from": "display-info.dll",
+          "to": "portable_config/scripts/display-info.dll"
+        }
+      ]
+    }
+  ],
+  "rawGroups": [
+    {
+      "id": "mpv_PlayKit",
+      "name": "hooke007/mpv_PlayKit 脚本 (汉化 stats / 全局状态保存)",
+      "repo": "hooke007/mpv_PlayKit",
+      "branch": "main",
+      "files": [
+        {
+          "from": "portable_config/scripts/stats.lua",
+          "to": "portable_config/scripts/stats.lua"
+        },
+        {
+          "from": "portable_config/scripts/save_global_props.lua",
+          "to": "portable_config/scripts/save_global_props.lua"
+        }
+      ]
+    },
+    {
+      "id": "PiliPili_scripts",
+      "name": "PiliPili-Squad/mpv_config 脚本组",
+      "repo": "PiliPili-Squad/mpv_config",
+      "branch": "main",
+      "files": [
+        {
+          "from": "portable_config/scripts/stream-cache-proxy.lua",
+          "to": "portable_config/scripts/stream-cache-proxy.lua"
+        },
+        {
+          "from": "portable_config/scripts/thumbfast.lua",
+          "to": "portable_config/scripts/thumbfast.lua"
+        },
+        {
+          "from": "portable_config/scripts/recentmenu.lua",
+          "to": "portable_config/scripts/recentmenu.lua"
+        },
+        {
+          "from": "portable_config/scripts/autoload.lua",
+          "to": "portable_config/scripts/autoload.lua"
+        },
+        {
+          "from": "portable_config/scripts/clipshot.lua",
+          "to": "portable_config/scripts/clipshot.lua"
+        },
+        {
+          "from": "portable_config/scripts/switch-input-conf.lua",
+          "to": "portable_config/scripts/switch-input-conf.lua"
+        },
+        {
+          "from": "portable_config/scripts/dyn_menu.lua",
+          "to": "portable_config/scripts/dyn_menu.lua"
+        }
+      ]
+    },
+    {
+      "id": "dyphire_scripts",
+      "name": "dyphire/mpv-scripts 脚本组 (HDR 模式 / 音画同步修复)",
+      "repo": "dyphire/mpv-scripts",
+      "branch": "main",
+      "files": [
+        {
+          "from": "hdr-mode.lua",
+          "to": "portable_config/scripts/hdr-mode.lua",
+          "postPatches": [
+            {
+              "note": "修复上游 target_contrast 下划线拼写错误，mpv 正确属性名为 target-contrast",
+              "find": "\"target_contrast\"",
+              "replace": "\"target-contrast\""
+            }
+          ]
+        },
+        {
+          "from": "fix-avsync.lua",
+          "to": "portable_config/scripts/fix-avsync.lua"
+        }
+      ]
+    }
+  ],
+  "pinnedScripts": [
+    "portable_config/scripts/speed-monitor.lua",
+    "portable_config/scripts/auto_loudnorm.lua",
+    "portable_config/scripts/set_proxy.lua",
+    "portable_config/scripts/sub-fonts-dir-auto.lua",
+    "portable_config/scripts/cycle-commands.lua",
+    "portable_config/scripts/inputevent.lua",
+    "portable_config/scripts/simplebookmark.lua",
+    "portable_config/scripts/smartcopypaste_II.lua",
+    "portable_config/scripts/skiptosilence.lua"
+  ],
+  "keepBackups": 3
+}

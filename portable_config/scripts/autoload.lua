@@ -437,6 +437,7 @@ function scan_dir(path, current_file, dir_mode, separator, dir_depth, total_file
         return
     end
     msg.trace("scanning: " .. path)
+
     local files = utils.readdir(path, "files") or {}
     local dirs = dir_mode ~= "ignore" and utils.readdir(path, "dirs") or {}
     local prefix = path == "." and "" or path
@@ -504,6 +505,12 @@ function find_and_add_entries()
         return
     end
 
+    local pathinfo = utils.file_info(path)
+    if pathinfo and pathinfo.is_dir then
+        msg.debug("stopping: path is a directory")
+        return
+    end
+
     local pl_count = mp.get_property_number("playlist-count", 1)
     this_ext = get_extension(filename)
     -- check if this is a manually made playlist
@@ -567,6 +574,9 @@ function find_and_add_entries()
     for _, entry in ipairs(pl) do
         added_entries[entry.filename] = true
     end
+
+    -- stop initial file from being added twice
+    added_entries[path] = true
 
     local append = {[-1] = {}, [1] = {}}
     for direction = -1, 1, 2 do -- 2 iterations, with direction = -1 and +1

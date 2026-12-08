@@ -17,12 +17,12 @@ local platform = mp.get_property_native('platform')
 if platform == 'windows' then
     file = os.getenv('TEMP')..'\\'..o.name
     cmd = {
-        'powershell', '-NoProfile', '-Command', ([[& {
-            Add-Type -Assembly System.Windows.Forms;
-            Add-Type -Assembly System.Drawing;
-            $shot = [Drawing.Image]::FromFile(%q);
-            [Windows.Forms.Clipboard]::SetImage($shot);
-        }]]):format(file)
+        'powershell', '-NoProfile', '-Command',
+        'Add-Type -Assembly System.Windows.Forms, System.Drawing;',
+        string.format(
+            "[Windows.Forms.Clipboard]::SetImage([Drawing.Image]::FromFile('%s'))",
+            file:gsub("'", "''")
+        )
     }
 elseif platform == 'darwin' then
     file = os.getenv('TMPDIR')..'/'..o.name

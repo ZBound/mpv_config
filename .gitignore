@@ -1,6 +1,42 @@
-d3dcompiler_43.dll
-mpv.com
+# === MPV 主程序与运行时二进制（由 GitHub Actions 或 updater.bat 自动拉取）===
 mpv.exe
+mpv.com
+luajit.exe
+lua51.dll
+vulkan-1.dll
+d3dcompiler_43.dll
 yt-dlp.exe
 doc/
+mpv/
+settings.xml
+*.7z
+*.zip
+
+# === 更新器运行时临时文件、日志与本地偏好 ===
+installer/7z/
+installer/_staging/
+installer/_backup/
+installer/update.log
+installer/update-state.json
+installer/updater.local.json
+installer/settings.xml
+
+# === 个人观看记录、截图、缓存与历史 ===
 portable_config/_cache/
+portable_config/files/*
+!portable_config/files/.gitkeep
+!portable_config/files/screenshot/
+portable_config/files/screenshot/*
+!portable_config/files/screenshot/.gitkeep
+
+# === 本地仓库维护与发版脚本（仅留本机，不推送到公开仓库）===
+publish.bat
+publish.local*.json
+tools/
+
+# === 系统与编辑器杂项 ===
+Thumbs.db
+desktop.ini
+*.bak
+*.tmp
+*.log

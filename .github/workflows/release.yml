@@ -1,0 +1,217 @@
+name: Build and Release MPV Portable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布版本号（留空则自动使用当天日期 vYYYYMMDD）'
+        required: false
+        default: ''
+      mpv_repo:
+        description: 'MPV 构建源仓库'
+        required: false
+        default: 'dyphire/mpv-winbuild'
+        type: choice
+        options:
+          - 'dyphire/mpv-winbuild'
+          - 'shinchiro/mpv-winbuild-cmake'
+      mpv_arch:
+        description: 'MPV CPU 架构'
+        required: false
+        default: 'x86_64-v3'
+        type: choice
+        options:
+          - 'x86_64-v3'
+          - 'x86_64'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag and parameters
+        id: meta
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } elseif (-not [string]::IsNullOrWhiteSpace('${{ inputs.tag_name }}')) {
+            $tag = '${{ inputs.tag_name }}'.Trim()
+          } else {
+            $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById('China Standard Time')
+            $nowCn = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+            $base = 'v' + $nowCn.ToString('yyyyMMdd')
+            $tag = $base
+            $n = 2
+            while (git tag -l $tag) {
+              $tag = "$base.$n"
+              $n++
+            }
+          }
+          $mpvRepo = if ('${{ inputs.mpv_repo }}') { '${{ inputs.mpv_repo }}' } else { 'dyphire/mpv-winbuild' }
+          $mpvArch = if ('${{ inputs.mpv_arch }}') { '${{ inputs.mpv_arch }}' } else { 'x86_64-v3' }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "mpv_repo=$mpvRepo" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "mpv_arch=$mpvArch" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Release Tag: $tag | MPV: $mpvRepo ($mpvArch)"
+
+      - name: Download and verify latest MPV + yt-dlp
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $headers = @{
+            'User-Agent'    = 'ZBound-mpv-config-release-bot'
+            'Authorization' = "Bearer $env:GH_TOKEN"
+            'Accept'        = 'application/vnd.github+json'
+          }
+
+          $work = Join-Path $env:RUNNER_TEMP 'mpv_build'
+          $stage = Join-Path $work 'stage'
+          $dl = Join-Path $work 'dl'
+          New-Item -ItemType Directory -Force -Path $stage, $dl | Out-Null
+
+          # 1. Fetch MPV
+          $mpvRepo = '${{ steps.meta.outputs.mpv_repo }}'
+          $mpvArch = '${{ steps.meta.outputs.mpv_arch }}'
+          $mpvRel = Invoke-RestMethod -Uri "https://api.github.com/repos/$mpvRepo/releases/latest" -Headers $headers
+          $pattern = "^mpv-$([regex]::Escape($mpvArch))-[0-9]{8}-git-[a-z0-9]+\.7z$"
+          $mpvAsset = $mpvRel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+          if (-not $mpvAsset) { throw "No matching MPV asset ($pattern) in $mpvRepo" }
+
+          $mpvArchive = Join-Path $dl $mpvAsset.name
+          Invoke-WebRequest -Uri $mpvAsset.browser_download_url -OutFile $mpvArchive
+          7z t $mpvArchive | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'MPV 7z integrity test failed' }
+
+          $mpvExt = Join-Path $work 'mpv_ext'
+          7z x -y $mpvArchive "-o$mpvExt" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'MPV 7z extract failed' }
+
+          $coreFiles = @('mpv.exe', 'mpv.com', 'luajit.exe', 'lua51.dll', 'vulkan-1.dll', 'mpv\fonts.conf')
+          foreach ($f in $coreFiles) {
+            $src = Join-Path $mpvExt $f
+            if (Test-Path $src) {
+              $dst = Join-Path $stage $f
+              $parent = Split-Path $dst -Parent
+              if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+              Copy-Item -Path $src -Destination $dst -Force
+            }
+          }
+          if (-not (Test-Path (Join-Path $stage 'mpv.exe'))) { throw 'mpv.exe missing after extract' }
+
+          # 2. Fetch yt-dlp + SHA256 verify
+          $ytRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest' -Headers $headers
+          $ytAsset = $ytRel.assets | Where-Object { $_.name -eq 'yt-dlp.exe' } | Select-Object -First 1
+          $sumAsset = $ytRel.assets | Where-Object { $_.name -eq 'SHA2-256SUMS' } | Select-Object -First 1
+          $ytPath = Join-Path $stage 'yt-dlp.exe'
+          Invoke-WebRequest -Uri $ytAsset.browser_download_url -OutFile $ytPath
+
+          if ($sumAsset) {
+            $sumFile = Join-Path $dl 'SHA2-256SUMS'
+            Invoke-WebRequest -Uri $sumAsset.browser_download_url -OutFile $sumFile
+            $line = Get-Content $sumFile | Where-Object { $_ -match '\s+\*?yt-dlp\.exe$' } | Select-Object -First 1
+            if ($line -match '^([0-9a-fA-F]{64})\s+') {
+              $expected = $matches[1].ToLower()
+              $actual = (Get-FileHash -Path $ytPath -Algorithm SHA256).Hash.ToLower()
+              if ($actual -ne $expected) { throw "yt-dlp SHA256 mismatch: $actual != $expected" }
+              Write-Host "yt-dlp SHA256 verified: $actual"
+            }
+          }
+
+          $mpvOut = & (Join-Path $stage 'mpv.com') --version 2>&1
+          $mpvVerLine = if ($mpvOut) { (@($mpvOut)[0]).ToString().Trim() } else { '' }
+          $ytOut = & $ytPath --version 2>&1
+          $ytVer = if ($ytOut) { (@($ytOut)[0]).ToString().Trim() } else { '' }
+          "mpv_asset=$($mpvAsset.name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "mpv_ver=$mpvVerLine" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "ytdlp_ver=$ytVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "stage_dir=$stage" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Assemble clean portable bundle and verify Lua syntax
+        id: pack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = '${{ steps.fetch.outputs.stage_dir }}'
+          $tag = '${{ steps.meta.outputs.tag }}'
+
+          # Copy repo runtime files (strictly excluding .git, .github, tools, publish.bat)
+          Copy-Item -Path 'portable_config' -Destination (Join-Path $stage 'portable_config') -Recurse -Force
+          Copy-Item -Path 'installer' -Destination (Join-Path $stage 'installer') -Recurse -Force
+          foreach ($f in @('updater.bat', 'README.md', 'LICENSE.MD')) {
+            if (Test-Path $f) { Copy-Item -Path $f -Destination (Join-Path $stage $f) -Force }
+          }
+
+          # Remove .gitkeep placeholders inside files/ (keep empty directories)
+          Get-ChildItem -Path (Join-Path $stage 'portable_config\files') -Recurse -Filter '.gitkeep' -ErrorAction SilentlyContinue | Remove-Item -Force
+          # Ensure no _cache leaked
+          $cacheDir = Join-Path $stage 'portable_config\_cache'
+          if (Test-Path $cacheDir) { Remove-Item -Path $cacheDir -Recurse -Force }
+
+          # Verify all Lua scripts with luajit.exe if present
+          $luajit = Join-Path $stage 'luajit.exe'
+          if (Test-Path $luajit) {
+            $luaFiles = Get-ChildItem -Path (Join-Path $stage 'portable_config\scripts') -Recurse -File -Filter '*.lua' | Select-Object -ExpandProperty FullName
+            $luaFiles | & $luajit -e "for p in io.lines() do assert(loadfile(p)) end"
+            if ($LASTEXITCODE -ne 0) { throw 'LuaJIT syntax check failed!' }
+            Write-Host "LuaJIT syntax check passed ($($luaFiles.Count) scripts)"
+          }
+
+          $outDir = Join-Path $env:RUNNER_TEMP 'release_out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $archiveName = "mpv.lite.$tag.7z"
+          $archivePath = Join-Path $outDir $archiveName
+
+          Push-Location $stage
+          7z a -t7z -mx=7 -mmt=on $archivePath * | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw '7z pack failed' }
+          Pop-Location
+
+          7z t $archivePath | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw '7z verify failed' }
+
+          $hash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archiveName" | Out-File -FilePath (Join-Path $outDir 'SHA256SUMS.txt') -Encoding utf8NoBOM
+
+          $sizeMb = [math]::Round((Get-Item $archivePath).Length / 1MB, 2)
+          "archive_path=$archivePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "archive_name=$archiveName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "archive_sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "archive_size_mb=$sizeMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sum_path=$(Join-Path $outDir 'SHA256SUMS.txt')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Packed $archiveName ($sizeMb MB) | SHA256=$hash"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ### 整合包组件版本
+            - **MPV 主程序**：`${{ steps.fetch.outputs.mpv_asset }}`（源：`${{ steps.meta.outputs.mpv_repo }}`）
+              - `${{ steps.fetch.outputs.mpv_ver }}`
+            - **yt-dlp**：`${{ steps.fetch.outputs.ytdlp_ver }}`
+            - **压缩包**：`${{ steps.pack.outputs.archive_name }}`（`${{ steps.pack.outputs.archive_size_mb }} MB`）
+            - **SHA256**：`${{ steps.pack.outputs.archive_sha256 }}`
+
+            ### 使用说明
+            1. 解压后直接运行 `mpv.exe` 即可使用（纯净便携，不含任何个人历史记录）。
+            2. 如需设为系统默认播放器，右键以管理员身份运行 `installer\mpv-install.bat`。
+            3. 日后更新主程序、yt-dlp 或上游脚本，直接双击根目录 `updater.bat`。
+          files: |
+            ${{ steps.pack.outputs.archive_path }}
+            ${{ steps.pack.outputs.sum_path }}

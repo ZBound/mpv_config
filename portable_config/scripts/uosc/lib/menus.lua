@@ -19,14 +19,15 @@ function open_command_menu(data, opts)
 			---@diagnostic disable-next-line: deprecated
 			mp.commandv(unpack(itable_join({'script-message-to'}, menu.root.callback, {utils.format_json(event)})))
 		elseif event.type == 'activate' then
-			-- Modifiers and actions are not available on basic non-callback mode menus
-			if not event.modifiers and not event.action then
+			-- Modifiers and actions are not available on basic non-callback mode menus.
+			-- `alt` modifier should activate without closing the menu.
+			if (event.modifiers == 'alt' or not event.modifiers) and not event.action then
 				run_command(event.value)
 			end
 			-- Convention: Only pure item activations should close the menu.
 			-- Using modifiers or triggering item actions should not.
 			if not event.keep_open and not event.modifiers and not event.action then
-				menu:request_close()
+				menu:close()
 			end
 		end
 	end
@@ -94,10 +95,16 @@ function create_self_updating_menu_opener(opts)
 		local actions = opts.actions or {}
 		if opts.on_move then
 			actions[#actions + 1] = {
-				name = 'move_up', icon = 'arrow_upward', label = t('Move up') .. ' (ctrl+up/pgup/home)',
+				name = 'move_up',
+				icon = 'arrow_upward',
+				label = t('Move up') .. ' (ctrl+up/pgup/home)',
+				filter_hidden = true,
 			}
 			actions[#actions + 1] = {
-				name = 'move_down', icon = 'arrow_downward', label = t('Move down') .. ' (ctrl+down/pgdwn/end)',
+				name = 'move_down',
+				icon = 'arrow_downward',
+				label = t('Move down') .. ' (ctrl+down/pgdwn/end)',
+				filter_hidden = true,
 			}
 		end
 		if opts.on_reload then
@@ -139,7 +146,6 @@ function create_self_updating_menu_opener(opts)
 			selected_index = selected_index,
 			on_move = opts.on_move and 'callback' or nil,
 			on_paste = opts.on_paste and 'callback' or nil,
-			on_close = 'callback',
 		}, function(event)
 			if event.type == 'activate' then
 				if (event.action == 'move_up' or event.action == 'move_down') and opts.on_move then
@@ -202,31 +208,6 @@ function create_select_tracklist_type_menu_opener(opts)
 		return tonumber(mp.get_property(opts.prop)), snd and tonumber(mp.get_property(snd.prop)) or nil
 	end
 
-	local function escape_codec(str)
-		if not str or str == '' then return '' end
-	
-		local codec_map = {
-			mpeg2 = "mpeg2",
-			dvvideo = "dv",
-			pcm = "pcm",
-			pgs = "pgs",
-			subrip = "srt",
-			vtt = "vtt",
-			dvd_sub = "vob",
-			dvb_sub = "dvb",
-			dvb_tele = "teletext",
-			arib = "arib"
-		}
-	
-		for key, value in pairs(codec_map) do
-			if str:find(key) then
-				return value
-			end
-		end
-	
-		return str
-	end
-
 	local function serialize_tracklist(tracklist)
 		local items = {}
 
@@ -279,23 +260,24 @@ function create_select_tracklist_type_menu_opener(opts)
 				if track['demux-h'] then
 					h(track['demux-w'] and (track['demux-w'] .. 'x' .. track['demux-h']) or (track['demux-h'] .. 'p'))
 				end
-				if track['demux-fps'] then h(string.format('%.5g fps', track['demux-fps'])) end
-				if track['codec'] then h(escape_codec(track.codec)) end
+				if track['demux-fps'] then h(string.format('%.5gfps', track['demux-fps'])) end
+				h(track.codec)
 				if track['audio-channels'] then
 					h(track['audio-channels'] == 1
 						and t('%s channel', track['audio-channels'])
 						or t('%s channels', track['audio-channels']))
 				end
-				if track['demux-samplerate'] then h(string.format('%.3g kHz', track['demux-samplerate'] / 1000)) end
-				if track['demux-bitrate'] then h(string.format('%.0f kbps', track['demux-bitrate'] / 1000)) end
+				if track['demux-samplerate'] then h(string.format('%.3gkHz', track['demux-samplerate'] / 1000)) end
 				if track.forced then h(t('forced')) end
 				if track.default then h(t('default')) end
 				if track.external then
-					local extension = track.title:match('%.([^%.]+)$')
-					if track.title and escaped_filename and extension then
-						track.title = trim(track.title:gsub(escaped_filename .. '%.?', ''):gsub('%.?([^%.]+)$', ''))
-						if track.title == '' or track.lang and track.title:lower() == track.lang:lower() then
-							track.title = nil
+					if track.title and escaped_filename then
+						local extension = track.title:match('%.([^%.]+)$')
+						if extension then
+							track.title = trim(track.title:gsub(escaped_filename .. '%.?', ''):gsub('%.?([^%.]+)$', ''))
+							if track.title == '' or track.lang and track.title:lower() == track.lang:lower() then
+								track.title = nil
+							end
 						end
 					end
 					h(t('external'))
@@ -409,13 +391,12 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 				name = 'subprocess',
 				capture_stdout = true,
 				playback_only = false,
-				args = {'wmic', 'logicaldisk', 'get', 'name', '/value'},
+				args = {'fsutil', 'fsinfo', 'drives'},
 			})
 			local items, selected_index = {}, 1
 
 			if process.status == 0 then
-				for _, value in ipairs(split(process.stdout, '\n')) do
-					local drive = string.match(value, 'Name=([A-Z]:)')
+				for drive in process.stdout:gmatch('(%a:)\\') do
 					if drive then
 						local drive_path = normalize_path(drive)
 						items[#items + 1] = {
@@ -496,7 +477,6 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 		title = opts.title or '',
 		footnote = t('%s to go up in tree.', 'alt+up') .. ' ' .. t('Paste path or url to open.'),
 		items = {},
-		on_close = opts.on_close and 'callback' or nil,
 		on_paste = 'callback',
 	}
 
@@ -533,7 +513,8 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 	end
 
 	---@param event MenuEventActivate
-	local function activate(event)
+	---@param only_if_dir? boolean Activate item only if it's a directory.
+	local function activate(event, only_if_dir)
 		local path = event.value
 		local is_drives = path == '{drives}'
 
@@ -551,21 +532,26 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 
 		if info.is_dir and not event.modifiers and not event.action then
 			open_directory(path)
-		else
+		elseif not only_if_dir then
 			handle_activate(event)
 		end
 	end
+
 	menu = Menu:open(menu_data, function(event)
 		if event.type == 'activate' then
 			activate(event --[[@as MenuEventActivate]])
-		elseif event.type == 'back' or event.type == 'key' and event.id == 'alt+up' then
+		elseif event.type == 'back' or event.type == 'key' and itable_has({'alt+up', 'left'}, event.id) then
 			if back_path then open_directory(back_path) end
 		elseif event.type == 'paste' then
 			handle_activate({type = 'activate', value = event.value})
 		elseif event.type == 'key' then
-			if event.id == 'ctrl+c' and event.selected_item then
+			if event.id == 'right' then
+				local selected_item = event.selected_item
+				if selected_item then
+					activate(table_assign({}, selected_item, {type = 'activate'}), true)
+				end
+			elseif event.id == 'ctrl+c' and event.selected_item then
 				set_clipboard(event.selected_item.value)
-				mp.commandv('show-text', t('Copied to clipboard') .. ': ' .. event.selected_item.value, 3000)
 			end
 		elseif event.type == 'close' then
 			close()
@@ -682,7 +668,8 @@ do
 						-- If command is already in menu, just append the key to it
 						if key ~= '#' and command ~= '' and target_menu.items_by_command[command] then
 							local hint = target_menu.items_by_command[command].hint
-							target_menu.items_by_command[command].hint = hint and hint .. ', ' .. key or key
+							local key_human = keybind_to_human(key)
+							target_menu.items_by_command[command].hint = hint and hint .. ', ' .. key_human or key_human
 						else
 							-- Separator
 							if title_part:sub(1, 3) == '---' then
@@ -691,7 +678,7 @@ do
 							elseif command ~= 'ignore' then
 								local item = {
 									title = title_part,
-									hint = not is_dummy and key or nil,
+									hint = not is_dummy and keybind_to_human(key) or nil,
 									value = command,
 								}
 								if command == '' then
@@ -730,7 +717,7 @@ function get_keybinds_items()
 		local id = bind.key .. '<>' .. bind.cmd
 		if not ids[id] then
 			ids[id] = true
-			items[#items + 1] = {title = bind.cmd, hint = bind.key, value = bind.cmd}
+			items[#items + 1] = {title = bind.cmd, hint = keybind_to_human(bind.key) or bind.key, value = bind.cmd}
 		end
 	end
 
@@ -794,7 +781,7 @@ function open_stream_quality_menu()
 	end)
 end
 
-function open_open_file_menu()
+function open_open_file_menu(directory, active_file)
 	if Menu:is_open('open-file') then
 		Menu:close()
 		return
@@ -802,22 +789,9 @@ function open_open_file_menu()
 
 	---@type Menu | nil
 	local menu
-	local directory
-	local active_file
-
-	if state.path == nil or is_protocol(state.path) then
-		directory = options.default_directory
-		active_file = nil
-	else
-		local serialized = serialize_path(state.path)
-		if serialized then
-			directory = serialized.dirname
-			active_file = serialized.path
-		end
-	end
 
 	if not directory then
-		msg.error('Couldn\'t serialize path "' .. state.path .. '".')
+		msg.error('Unspecified required argument - directory')
 		return
 	end
 
@@ -909,13 +883,13 @@ function open_subtitle_downloader()
 		return
 	end
 
-	local search_suggestion, file_path = '', nil
-	local destination_directory = mp.command_native({'expand-path', '~~/subtitles'})
+	local search_suggestion, file_path, destination_directory = '', nil, nil
 	local credentials = {'--api-key', config.open_subtitles_api_key, '--agent', config.open_subtitles_agent}
 
 	if state.path then
 		if is_protocol(state.path) then
-			if not is_protocol(state.title) then search_suggestion = state.title end
+			local title = mp.get_property_native('title')
+			if title and not is_protocol(title) then search_suggestion = title end
 		else
 			local serialized_path = serialize_path(state.path)
 			if serialized_path then
@@ -924,6 +898,12 @@ function open_subtitle_downloader()
 				destination_directory = serialized_path.dirname
 			end
 		end
+	end
+
+	local force_destination = options.subtitles_directory:sub(1, 1) == '!'
+	if force_destination or not destination_directory then
+		local subtitles_directory = options.subtitles_directory:sub(force_destination and 2 or 1)
+		destination_directory = mp.command_native({'expand-path', subtitles_directory})
 	end
 
 	local handle_download, handle_search
@@ -1113,6 +1093,7 @@ function open_subtitle_downloader()
 			on_search = 'callback',
 			search_debounce = 'submit',
 			search_suggestion = search_suggestion,
+			search_submit = search_suggestion and #search_suggestion > 0,
 		},
 		function(event)
 			if event.type == 'activate' then
