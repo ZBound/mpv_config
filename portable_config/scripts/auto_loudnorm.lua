@@ -9,7 +9,7 @@
 local mp = require 'mp'
 
 local o = {
-    filter       = "lavfi=[loudnorm=I=-16:TP=-2:LRA=11]", -- any af‑compatible string
+    filter       = "lavfi=[lowshelf=frequency=100:gain=-2.5,dynaudnorm=compress=27.0:gausssize=53]", -- any af‑compatible string
     label        = "autonorm",     -- unique label so we can later remove it
     min_channels = 3,              -- 3 = needs centre or LFE → treat as surround
     debug        = false           -- set true to print debug lines
